@@ -42,11 +42,12 @@ public class CTMLink extends SimLink {
         this.w = w;
         this.K = K;
 
-        // want cell length to be approximately v * dt
-        cell_len = v * MaxPressureAlgorithm.CTM_DT / 3600;
-        // but the cell length must be at least v*dt to avoid CFL condition
+        // Cells must be at least v*dt long (CFL condition), so use as many
+        // cells as fit, then stretch them to cover exactly the link length L.
+        // A link shorter than v*dt gets one cell of length L; Cell limits its
+        // sending/receiving flows by the cell length in that case.
         int ncells = Math.max(1, (int)Math.floor(L / (v * MaxPressureAlgorithm.CTM_DT / 3600.0)));
-        // minimum of 1 cell
+        cell_len = L / ncells;
 
         cells = new Cell[ncells];
 

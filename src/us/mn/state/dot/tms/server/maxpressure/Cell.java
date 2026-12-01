@@ -34,7 +34,10 @@ public class Cell {
 
     public double getSendingFlow()
     {
-        return Math.min(n, link.Q * MaxPressureAlgorithm.CTM_DT/3600.0);
+        // fraction of the cell a vehicle crosses in one step at free flow
+        // (1 when the cell length is v*dt)
+        double ratio = Math.min(1.0, link.v * MaxPressureAlgorithm.CTM_DT/3600.0 / link.cell_len);
+        return Math.min(ratio * n, link.Q * MaxPressureAlgorithm.CTM_DT/3600.0);
     }
 
     public double getReceivingFlow()
@@ -47,7 +50,10 @@ public class Cell {
         }
         
         double term1 = actual_Q * MaxPressureAlgorithm.CTM_DT/3600.0;
-        double term2 = link.w / link.v * (getMaxOccupancy() - n);
+        // congested wave moves w*dt per step (w/v of the cell when the cell
+        // length is v*dt)
+        double ratio = Math.min(1.0, link.w * MaxPressureAlgorithm.CTM_DT/3600.0 / link.cell_len);
+        double term2 = ratio * (getMaxOccupancy() - n);
         return Math.min(term1, term2);
     }
     

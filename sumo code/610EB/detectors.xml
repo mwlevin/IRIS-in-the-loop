@@ -116,70 +116,70 @@
     
     <inductionLoop id="detDemand102A" lane="rmp-EB610/SBMapleGrove_0" pos="10.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detDemand102B" lane="rmp-EB610/SBMapleGrove_1" pos="10.00" period="30.00" file="detector.xml"/>
-    <inductionLoop id="detPass102" lane="EB610/SBMapleGrove_0" pos="25.00" period="90.00" file="detector.xml"/>
+    <inductionLoop id="detPass102" lane="EB610/SBMapleGrove_0" pos="25.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detGreen102A" lane="merge-EB610/SBMapleGrove_0" pos="5.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detGreen102B" lane="merge-EB610/SBMapleGrove_1" pos="5.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detMerge102" lane="EB610/SBMapleGrove_0" pos="95.00" period="30.00" file="detector.xml"/>
     
     <inductionLoop id="detDemand103A" lane="rmp-EB610/EB81-2_0" pos="10.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detDemand103B" lane="rmp-EB610/EB81-2_1" pos="10.00" period="30.00" file="detector.xml"/>
-    <inductionLoop id="detPass103" lane="EB610/EB81-2_0" pos="25.00" period="90.00" file="detector.xml"/>
+    <inductionLoop id="detPass103" lane="EB610/EB81-2_0" pos="25.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detGreen103A" lane="merge-EB610/EB81-2_0" pos="5.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detGreen103B" lane="merge-EB610/EB81-2_1" pos="5.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detMerge103" lane="EB610/EB81-2_0" pos="95.00" period="30.00" file="detector.xml"/>
     
     <inductionLoop id="detDemand104A" lane="rmp-EB610/NBZachary_0" pos="10.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detDemand104B" lane="rmp-EB610/NBZachary_1" pos="10.00" period="30.00" file="detector.xml"/>
-    <inductionLoop id="detPass104" lane="EB610/NBZachary_0" pos="25.00" period="90.00" file="detector.xml"/>
+    <inductionLoop id="detPass104" lane="EB610/NBZachary_0" pos="25.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detGreen104A" lane="merge-EB610/NBZachary_0" pos="5.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detGreen104B" lane="merge-EB610/NBZachary_1" pos="5.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detMerge104" lane="EB610/NBZachary_0" pos="95.00" period="30.00" file="detector.xml"/>
     
     <inductionLoop id="detDemand105A" lane="rmp-EB610/SB169-2_0" pos="10.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detDemand105B" lane="rmp-EB610/SB169-2_1" pos="10.00" period="30.00" file="detector.xml"/>
-    <inductionLoop id="detPass105" lane="EB610/SB169-2_0" pos="25.00" period="90.00" file="detector.xml"/>
+    <inductionLoop id="detPass105" lane="EB610/SB169-2_0" pos="25.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detGreen105A" lane="merge-EB610/SB169-2_0" pos="5.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detGreen105B" lane="merge-EB610/SB169-2_1" pos="5.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detMerge105" lane="EB610/SB169-2_0" pos="95.00" period="30.00" file="detector.xml"/>
     
     <inductionLoop id="detDemand106A" lane="rmp-EB610/NB169-2_0" pos="10.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detDemand106B" lane="rmp-EB610/NB169-2_1" pos="10.00" period="30.00" file="detector.xml"/>
-    <inductionLoop id="detPass106" lane="EB610/NB169-2_0" pos="25.00" period="90.00" file="detector.xml"/>
+    <inductionLoop id="detPass106" lane="EB610/NB169-2_0" pos="25.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detGreen106A" lane="merge-EB610/NB169-2_0" pos="5.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detGreen106B" lane="merge-EB610/NB169-2_1" pos="5.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detMerge106" lane="EB610/NB169-2_0" pos="95.00" period="30.00" file="detector.xml"/>
     
     <inductionLoop id="detDemand107A" lane="rmp-EB610/NBBroadway_0" pos="10.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detDemand107B" lane="rmp-EB610/NBBroadway_1" pos="10.00" period="30.00" file="detector.xml"/>
-    <inductionLoop id="detPass107" lane="EB610/NBBroadway_0" pos="25.00" period="90.00" file="detector.xml"/>
+    <inductionLoop id="detPass107" lane="EB610/NBBroadway_0" pos="25.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detGreen107A" lane="merge-EB610/NBBroadway_0" pos="5.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detGreen107B" lane="merge-EB610/NBBroadway_1" pos="5.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detMerge107" lane="EB610/NBBroadway_0" pos="95.00" period="30.00" file="detector.xml"/>
     
     <inductionLoop id="detDemand108A" lane="rmp-EB610/NBZane_0" pos="10.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detDemand108B" lane="rmp-EB610/NBZane_1" pos="10.00" period="30.00" file="detector.xml"/>
-    <inductionLoop id="detPass108" lane="EB610/NBZane_0" pos="25.00" period="90.00" file="detector.xml"/>
+    <inductionLoop id="detPass108" lane="EB610/NBZane_0" pos="25.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detGreen108A" lane="merge-EB610/NBZane_0" pos="5.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detGreen108B" lane="merge-EB610/NBZane_1" pos="5.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detMerge108" lane="EB610/NBZane_0" pos="95.00" period="30.00" file="detector.xml"/>
     
     <inductionLoop id="detDemand109A" lane="rmp-EB610/NBNoble_0" pos="10.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detDemand109B" lane="rmp-EB610/NBNoble_1" pos="10.00" period="30.00" file="detector.xml"/>
-    <inductionLoop id="detPass109" lane="EB610/NBNoble_0" pos="25.00" period="90.00" file="detector.xml"/>
+    <inductionLoop id="detPass109" lane="EB610/NBNoble_0" pos="25.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detGreen109A" lane="merge-EB610/NBNoble_0" pos="5.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detGreen109B" lane="merge-EB610/NBNoble_1" pos="5.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detMerge109" lane="EB610/NBNoble_0" pos="95.00" period="30.00" file="detector.xml"/>
     
     <inductionLoop id="detDemand110A" lane="rmp-EB610/NB252_0" pos="10.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detDemand110B" lane="rmp-EB610/NB252_1" pos="10.00" period="30.00" file="detector.xml"/>
-    <inductionLoop id="detPass110" lane="EB610/NB252_0" pos="25.00" period="90.00" file="detector.xml"/>
+    <inductionLoop id="detPass110" lane="EB610/NB252_0" pos="25.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detGreen110A" lane="merge-EB610/NB252_0" pos="5.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detGreen110B" lane="merge-EB610/NB252_1" pos="5.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detMerge110" lane="EB610/NB252_0" pos="95.00" period="30.00" file="detector.xml"/>
     
     <inductionLoop id="detDemand111A" lane="rmp-EB610/University_0" pos="10.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detDemand111B" lane="rmp-EB610/University_1" pos="10.00" period="30.00" file="detector.xml"/>
-    <inductionLoop id="detPass111" lane="EB610/University_0" pos="25.00" period="90.00" file="detector.xml"/>
+    <inductionLoop id="detPass111" lane="EB610/University_0" pos="25.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detGreen111A" lane="merge-EB610/University_0" pos="5.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detGreen111B" lane="merge-EB610/University_1" pos="5.00" period="30.00" file="detector.xml"/>
     <inductionLoop id="detMerge111" lane="EB610/University_0" pos="95.00" period="30.00" file="detector.xml"/>

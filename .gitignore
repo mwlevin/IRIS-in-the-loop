@@ -1,0 +1,7 @@
+/dist/
+.DS_Store
+__pycache__/
+*.pyc
+sumo_test/
+var/log/
+*_veh_positions.csv

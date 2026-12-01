@@ -106,6 +106,11 @@ public class SimpleCCSamplerSet implements VehicleSampler {
     public boolean isPerfect() {
         return sampler.isPerfect();
     }
+
+    /** Check if there are no detectors in this set */
+    public boolean isEmpty() {
+        return sampler.size() == 0;
+    }
     
     public String toString(){
         return sampler.toString();

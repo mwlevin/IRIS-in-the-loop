@@ -26,6 +26,9 @@ from sumolib import checkBinary
 import traci
 import threading
 
+# debugging: write vehicle positions every period to <directory>_veh_positions.csv
+DUMP_POSITIONS = True
+
 def get_options():
     optParser = optparse.OptionParser()
     optParser.add_option("--nogui", action="store_true",default=False, help="run the commandline version of sumo")
@@ -124,6 +127,10 @@ def run(networkname, directory, control,critDensity,jamDensity,rampStorageLength
     
     connection = None
     
+    if DUMP_POSITIONS:
+        posfile = open(directory+"_veh_positions.csv", "w")
+        posfile.write("sim_time,wall_time,veh,edge,lane,pos,speed\n")
+    
     if control and not test:
         
         host = "localhost"
@@ -148,7 +155,9 @@ def run(networkname, directory, control,critDensity,jamDensity,rampStorageLength
     
     endStep = 3600* steps_per_sec *1.0 # Time to simulate (0.05 seconds steps)
 
-    
+    print("all lanes")
+    for i in traci.lane.getIDList():
+        print("\t", i)
     
     
     cc = {d : 0 for d in detectors}
@@ -263,6 +272,16 @@ def run(networkname, directory, control,critDensity,jamDensity,rampStorageLength
                 
                 if control and not test:
                     sendMessage(connection, msg)
+            
+            # debugging: record every vehicle's position at the end of this period,
+            # to compare against the IRIS CTM state estimate
+            if DUMP_POSITIONS:
+                wall = time.time()
+                for vid in traci.vehicle.getIDList():
+                    posfile.write("%.1f,%.3f,%s,%s,%d,%.2f,%.2f\n" % (step*stepsize, wall, vid,
+                        traci.vehicle.getRoadID(vid), traci.vehicle.getLaneIndex(vid),
+                        traci.vehicle.getLanePosition(vid), traci.vehicle.getSpeed(vid)))
+                posfile.flush()
         
         
         for meter in meters:

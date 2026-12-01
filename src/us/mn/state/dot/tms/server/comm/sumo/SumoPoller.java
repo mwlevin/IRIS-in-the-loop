@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import us.mn.state.dot.sched.TimeSteward;
@@ -299,8 +300,9 @@ public class SumoPoller implements MeterPoller, DevicePoller, SamplePoller {
             
         }
         
-        public void clear(){
+        public synchronized void clear(){
             counts.clear();
+            unread = 0;
         }
         
 
@@ -314,7 +316,8 @@ public class SumoPoller implements MeterPoller, DevicePoller, SamplePoller {
             }
             
             counts.addLast(new Integer[]{count, scan});
-            
+            unread = Math.min(unread + 1, counts.size());
+
             /*
             String tostr = "[";
             for(Integer[] o : counts){
@@ -325,7 +328,22 @@ public class SumoPoller implements MeterPoller, DevicePoller, SamplePoller {
             */
         }
         
-        public int getCount(int per_sec){
+        /** Number of SUMO periods not yet returned by a 30 s count query */
+        private int unread = 0;
+
+        public synchronized int getCount(int per_sec){
+            if(per_sec == 30){
+                // Return each SUMO period's count exactly once. IRIS polls every
+                // 30 s of wall time, but SUMO sends a period every 30 + SIM_DELAY s;
+                // returning the latest period on every poll double-counted vehicles.
+                int total = 0;
+                Iterator<Integer[]> it = counts.descendingIterator();
+                for(int i = 0; i < unread && it.hasNext(); i++){
+                    total += it.next()[0];
+                }
+                unread = 0;
+                return total;
+            }
             return getCountHelp(per_sec, 0);
         }
         
@@ -333,7 +351,7 @@ public class SumoPoller implements MeterPoller, DevicePoller, SamplePoller {
             return getCountHelp(per_sec, 1);
         }
         
-        public int getCountHelp(int per_sec, int idx){
+        public synchronized int getCountHelp(int per_sec, int idx){
             if(per_sec == 30){
                 if(counts.isEmpty()){
                     return 0;

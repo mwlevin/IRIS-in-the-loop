@@ -40,9 +40,14 @@ public class EntranceLink extends SimLink {
     protected double queue;
 
     public EntranceLink(R_NodeImpl det_rnode, SamplerSet det){
+        this(det_rnode, det, 1900);
+    }
+
+    /** @param Q ramp capacity (veh/hr), used by the merge model */
+    public EntranceLink(R_NodeImpl det_rnode, SamplerSet det, double Q){
         start = new DummyNode(det_rnode);
         this.det = det;
-        Q = 1900; // ramp capacity
+        this.Q = Q;
         S_base = 0;
         queue = 0;
     }

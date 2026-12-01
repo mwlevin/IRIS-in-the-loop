@@ -36,7 +36,7 @@ import static us.mn.state.dot.tms.RampMeterHelper.getMaxRelease;
 import us.mn.state.dot.tms.SystemAttrEnum;
 import static us.mn.state.dot.tms.server.Constants.FEET_PER_MILE;
 import static us.mn.state.dot.tms.server.Constants.MISSING_DATA;
-import us.mn.state.dot.tms.server.event.MaxPressureMeterEvent;
+import us.mn.state.dot.tms.server.event.MaxPressureEvent;
 import us.mn.state.dot.tms.units.Interval;
 import static us.mn.state.dot.tms.units.Interval.HOUR;
 import us.mn.state.dot.tms.server.event.MeterEvent;
@@ -71,7 +71,7 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
     };
 
     // are we running in a SUMO test environment?
-    static private boolean SUMO = false;
+    static public final boolean SUMO = true;
 
     /** Algorithm debug log */
     static public final DebugLog ALG_LOG = new DebugLog("max-pressure");
@@ -81,7 +81,7 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
 
     /** used in my test version that connects to SUMO */
     static public final int SUMO_DELAY = 30;
-    static private final int SIM_DELAY = SUMO? SUMO_DELAY : 0;
+    static public final int SIM_DELAY = SUMO? SUMO_DELAY : 0;
 
     /** Number of milliseconds for one time step */
     static private final int PERIOD_MS =
@@ -137,8 +137,17 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
 
     static private final int NUM_PRESSURE_INTERVAL = 10;
     
-    // jam density
-    static private final double K = SUMO? 119.1 * 1.609 : (float) K_JAM;
+    // Fundamental diagram for the SUMO test network (610 EB).
+    // Jam density from the vehicle type: 1 / (5.0 m length + 3.4 m min gap)
+    // = 119.1 veh/km/lane. Free-flow speed is a least-squares triangular fit
+    // to SUMO mainline flow-density data with capacity and jam density held
+    // fixed (2026-12-01): SUMO's IDM speeds fall steadily with density, so
+    // this is lower than the 60 mph speed limit.
+    static private final double SUMO_FFS = 40.2;         // mph
+    static private final double SUMO_CAPACITY = 2150.3;  // veh/hr/lane
+
+    // jam density (veh/mile/lane)
+    static private final double K = SUMO? 119.1 * 1.609344 : (float) K_JAM;
 
     /** Ramp queue jam density (vehicles per foot) */
     static private final float JAM_VPF = (float) K_JAM_RAMP / FEET_PER_MILE;
@@ -302,11 +311,39 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
         return null;
     }
 
+    /** Get the samplers for ramp inflow to the mainline at an entrance.
+     * Ramp inflow is all vehicles entering the mainline: metered plus HOV
+     * bypass. In order of preference (non-abandoned detectors only):
+     *   1. PASSAGE + BYPASS (what MnDOT ramps have in the field)
+     *   2. MERGE (counts metered and bypass vehicles together)
+     *   3. GREEN + BYPASS (green counts may be signal indications, not
+     *      vehicles, and may be zero while the meter is off)
+     * Note: a SamplerSet count is missing if any of its detectors is
+     * missing, so a failed bypass detector drops the whole inflow. */
+    static private SamplerSet rampInflowSamplers(R_NodeImpl rnode) {
+        SamplerSet all = rnode.getSamplerSet();
+        SamplerSet bypass = all.filter(LaneCode.BYPASS);
+        SamplerSet passage = all.filter(LaneCode.PASSAGE);
+        if (passage.size() > 0)
+            return union(passage, bypass);
+        SamplerSet merge = all.filter(LaneCode.MERGE);
+        if (merge.size() > 0)
+            return merge;
+        return union(all.filter(LaneCode.GREEN), bypass);
+    }
+
+    /** Combine two sampler sets */
+    static private SamplerSet union(SamplerSet a, SamplerSet b) {
+        ArrayList<VehicleSampler> all = a.getAll();
+        all.addAll(b.getAll());
+        return new SamplerSet(all);
+    }
+
     /** Debug corridor structure */
     private void debug() {
         log("-------- Corridor Structure --------");
         for (Node n : nodes)
-            log(n.toString());
+            log(n.toString() + " mile=" + n.mile);
     }
 
     /** Log one message */
@@ -509,8 +546,12 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
         }
     }
 
-    /** Enum for metering phase */
+    /** Enum for metering phase.
+     * Ordinals must match iris.metering_phase ids in the database
+     * (0 = not started, 1 = metering, 2 = flushing, 3 = stopped),
+     * because events log phase.ordinal(). not_started is unused. */
     private enum MeteringPhase {
+        not_started,
         metering,
         flushing,
         stopped,
@@ -680,11 +721,13 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
             // can adjust these for ACC if desired
             Q_r = SUMO? 2107 : getCapacity(45);
             release_rate = (int) Q_r; // meter starts as off
-            Q_u = getCapacity(v_u);
-            Q_d = getCapacity(v_d);
             L_u = en.mile - upstream.mile;
             L_d = downstream.mile - en.mile;
             network = constructCTMNetwork();
+            // total (all-lane) capacities of the links at the center merge,
+            // matching the CTM merge model's capacities
+            Q_u = getCapacity(v_u) * network.getUpstreamLanes();
+            Q_d = getCapacity(v_d) * network.getDownstreamLanes();
             log(network.toString());
             ramp_queue = 0;
             stamp = DetectorImpl.calculateEndTime(PERIOD_MS);
@@ -701,29 +744,30 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
             green = new SimpleCCSamplerSet(meter.getSamplerSet(LaneCode.GREEN), stamp);
         }
 
+        /** Capacity per lane (veh/hr/lane) */
         private double getCapacity(double ffspeed) {
             if (SUMO) {
-                return 2150.3;
+                return SUMO_CAPACITY;
             } else {
-                //HCM
-                return Math.min(2400, 2200 + 10 * (ffspeed - 50));
+                // HCM basic freeway segment capacity
+                return Math.min(2400, 2200 + 10 * (Math.min(70, ffspeed) - 50));
             }
         }
 
+        /** Congested wave speed (mph), from a triangular fundamental
+         * diagram through capacity Q at critical density Q/v and zero
+         * flow at jam density K: w = Q / (K - Q/v). */
         public double getW(double ffspeed) {
-            if (SUMO) {
-                return 22.586274214148 * 2.23694;
-            } else {
-                // guess for freeways
-                return ffspeed / 2;
-            }
+            double Q = getCapacity(ffspeed);
+            return Q / (K - Q / ffspeed);
         }
 
+        /** Free-flow speed (mph) */
         private double getFFSpeed(double speed_limit) {
             if (SUMO) {
-                return 26.82 * 2.23694; // sumo
+                return SUMO_FFS;
             } else {
-                // not enough information to use basic freeway segments from HCM. This is for multilane freeways.
+                // HCM-style estimate for multilane freeways: speed limit + 5
                 return speed_limit + 5;
             }
         }
@@ -791,8 +835,10 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
                     CTMLink mainline = new CTMLink(length, numLanes, v, Q, w, K_link);
                     curr_build.setMainlineOut(mainline);
 
+                    // ramp inflow to the mainline is metered (GREEN) plus
+                    // HOV bypass (BYPASS) vehicles
                     EntranceLink ent = new EntranceLink(next.rnode,
-                        next.rnode.getSamplerSet().filter(LaneCode.GREEN));
+                        rampInflowSamplers(next.rnode), Q_r);
 
                     curr_build = new MergeNode(next.rnode, mainline, ent);
                     simnodes.add(curr_build);
@@ -1068,23 +1114,21 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
                 double queuein = queue.getCumulativeCount(stamp, PERIOD_MS);
                 double queueout = -1;
 
-                // based on k-adaptive, I believe that MERGE count = PASSAGE count + BYPASS count = GREEN count + BYPASS count
+                // MERGE count = PASSAGE count + BYPASS count = GREEN count + BYPASS count
+                // BYPASS (HOV) vehicles never enter the meter queue, so queue
+                // outflow is PASSAGE, or MERGE - BYPASS, or GREEN.
                 if (passage.isPerfect()) {
                     queueout = passage.getCumulativeCount(stamp, PERIOD_MS);
-                    
-                    if (bypass.isPerfect()) {
-                        queueout += bypass.getCumulativeCount(stamp, PERIOD_MS);
-                    }
                 }
-                else if (merge.isPerfect()) {
+                else if (merge.isPerfect() && (bypass.isEmpty() || bypass.isPerfect())) {
                     queueout = merge.getCumulativeCount(stamp, PERIOD_MS);
+
+                    if (!bypass.isEmpty()) {
+                        queueout -= bypass.getCumulativeCount(stamp, PERIOD_MS);
+                    }
                 }
                 else if (green.isPerfect()) {
                     queueout = green.getCumulativeCount(stamp, PERIOD_MS);
-
-                    if (bypass.isPerfect()) {
-                        queueout += bypass.getCumulativeCount(stamp, PERIOD_MS);
-                    }
                 }
                 
                 if(queueout >= 0){
@@ -1322,6 +1366,7 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
         
         private void updateStations(long stamp){
             network.simulateLastTimestep(stamp, PERIOD_MS);
+            log("CTM " + meter.getName() + " " + stamp + network.dumpState());
         }
 
         /** Calculate the metering rate */
@@ -1363,36 +1408,50 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
                 new_rate = smoothRate(new_rate, release_rate, min_rate, max_rate);
             }
 
-            // if equal to capacity, that is effectively no metering
-            // null means meter is off
-            if (new_rate > max_rate) {
+            // Phase transitions: stopped -> metering -> flushing -> stopped
+            //   new_rate <  max_rate: metering
+            //   new_rate >= max_rate: flushing at max_rate (if metering or
+            //       flushing), until FLUSH_MINUTES have passed, then stopped
+            // null means meter is off (stopped)
+            if (new_rate < max_rate) {
+                flushing_time = 0;
                 if (phase == MeteringPhase.stopped) {
-                    meter.setRatePlanned(null);
-                } else if (phase == MeteringPhase.flushing && flushing_time > FLUSH_MINUTES * 60) {
-                    flushing_time = 0;
-                    phase = MeteringPhase.stopped;
-                    meter.setRatePlanned(null);
-                } else { // phase == MeteringPhase.metering or phase == MeteringPhase.flushing
-                    flushing_time += STEP_SECONDS;
-                    phase = MeteringPhase.flushing;
-                    meter.setRatePlanned(max_rate);
+                    // same as KAdaptive start/restart: clear queue
+                    // accumulators and the passage_good latch
+                    resetAccumulators();
                 }
-                release_rate = (int) Q_r;
-            }
-            else {
-                // it is possible that the new metering rate is the maximum rate.
-                // If so, then add to flushing time
-                // if not, then reset flushing time
-                if (new_rate < max_rate) {
-                    flushing_time = 0;
-                    phase = MeteringPhase.metering;
-                } else {
-                    flushing_time += STEP_SECONDS;
-                    phase = MeteringPhase.flushing;
-                }
+                phase = MeteringPhase.metering;
                 meter.setRatePlanned(new_rate);
                 release_rate = new_rate;
             }
+            else if (phase == MeteringPhase.stopped) {
+                meter.setRatePlanned(null);
+                release_rate = (int) Q_r;
+            }
+            else if (phase == MeteringPhase.flushing && flushing_time > FLUSH_MINUTES * 60) {
+                flushing_time = 0;
+                phase = MeteringPhase.stopped;
+                meter.setRatePlanned(null);
+                release_rate = (int) Q_r;
+            }
+            else { // metering or flushing, rate at or above max_rate
+                flushing_time += STEP_SECONDS;
+                phase = MeteringPhase.flushing;
+                meter.setRatePlanned(max_rate);
+                // record the rate actually sent to the meter, so that
+                // smoothing can return to metering from max_rate
+                release_rate = max_rate;
+            }
+        }
+
+        /** Reset the demand / passage accumulators (copied from KAdaptive) */
+        private void resetAccumulators() {
+            demand_accum = 0;
+            demand_accum_hist.clear();
+            demand_adj = 0;
+            passage_good = true;
+            passage_accum = 0;
+            green_accum = 0;
         }
 
         /**
@@ -1409,9 +1468,10 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
                 new_max_rate = Math.min((int) Q_r, (int) (release_rate * (1 + smoothing_factor)));
                 new_min_rate = Math.max(min_rate, (int) (release_rate * (1 - smoothing_factor)));
             }
-            // if the meter is off, then turn it on slowly
+            // if the meter is off, then turn it on slowly:
+            // start no lower than (1 - smoothing_factor) * max_rate
             else {
-                new_min_rate = max_rate;
+                new_min_rate = Math.max(min_rate, (int) (max_rate * (1 - smoothing_factor)));
                 new_max_rate = (int) Q_r;
             }
 
@@ -1445,12 +1505,17 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
             // brute force line search. Faster than solving nonlinear optimization program.
             int interval_rate = 10;
 
-            for (int rate = min_rate; rate <= max_rate; rate+= interval_rate) {
+            // Search from max_rate down, so that max_rate itself is evaluated.
+            // A lower rate is chosen only if it is strictly better: ties go to
+            // no metering (Q_r), then to the highest rate. Otherwise a rate a few
+            // veh/hr below max_rate would be chosen when metering does not matter,
+            // causing metering/flushing chatter.
+            for (int rate = max_rate; rate >= min_rate; rate -= interval_rate) {
 
                 double obj = calcMPObj(weight_ud, weight_rd, S_ud,
                     Math.min(S_rd, rate * STEP_SECONDS/3600.0), R_d, Q_u, rate);
                 // this uses the rate as the capacity for the ramp
-                if (obj >= best_obj) {
+                if (obj > best_obj + 1e-9) {
                     best_rate = rate;
                     best_obj = obj;
                 }
@@ -1484,8 +1549,10 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
             // density behind queue is assumed to be 0
             // evaluate integral from 0 to L of x/L * k
             // integral is piecewise with k either K_r, 0
+            // clamp queue to [0, ramp storage]: a negative queue gives a negative
+            // weight, and a queue longer than the ramp would reduce the weight
             double end = ramp_length;
-            double start = ramp_length - ramp_queue / K_r;
+            double start = ramp_length - Math.max(0, Math.min(ramp_queue / K_r, ramp_length));
 
             double integral = (end*end / 2 - start * start / 2) / ramp_length * K_r;
 
@@ -1526,7 +1593,7 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
             float us_den_estimated = (float)network.getUpstreamAvgDensity();
             double ramp_queue_from_cc = ramp_queue;
             
-            MaxPressureMeterEvent ev = new MaxPressureMeterEvent(EventType.METER_EVENT,
+            MaxPressureEvent ev = new MaxPressureEvent(
                 meter.name, phase.ordinal(),
                 getQueueState().ordinal(), estimateQueueLength(), (float)ramp_queue_from_cc,
                 demand_adj, estimateWaitSecs(),

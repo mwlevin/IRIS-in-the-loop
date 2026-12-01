@@ -80,35 +80,26 @@ public class CTMNetwork {
     public double getUpstreamSendingFlow(){
         //return center_merge.inc_mainline.getSendingFlow();
         
+        // Vehicles that could reach the merge in one STEP_SECONDS at free-flow
+        // speed: those within v * STEP_SECONDS upstream of the merge (partial
+        // cells pro-rated), but no more than the link can discharge in one step.
         double total = 0;
 
         CTMLink inc = center_merge.inc_mainline;
-        
-        int ncells = (int)Math.round(STEP_SECONDS / CTM_DT);
-        
-        
-        do{
-            int n = Math.min(ncells, inc.cells.length);
-            
-            for(int i = 0; i < n; i++){
-                total += inc.cells[inc.cells.length-1-i].getOccupancy();
+        double max_out = inc.Q * STEP_SECONDS / 3600.0;
+        double rem_len = inc.v * STEP_SECONDS / 3600.0;
+
+        while(inc != null && rem_len > EPSILON){
+            for(int i = inc.cells.length-1; i >= 0 && rem_len > EPSILON; i--){
+                double frac = Math.min(1.0, rem_len / inc.cell_len);
+                total += frac * inc.cells[i].getOccupancy();
+                rem_len -= inc.cell_len;
             }
-            
-            ncells -= n;
-            
-            if(ncells == 0){
-                break;
-            }
-            else{
-                // continue looking down the mainline
-                SimNode next = inc.start;
-                
-                inc = next.getMainlineIn();
-            }
+            // continue looking up the mainline
+            inc = inc.start.getMainlineIn();
         }
-        while(true);
-        
-        return total;
+
+        return Math.min(total, max_out);
         
     }
     
@@ -253,6 +244,36 @@ public class CTMNetwork {
         while(link != null);
 
         return output;
+    }
+
+    /** Dump the state of every link, upstream to downstream, for debugging.
+     * C = CTM link (cell occupancies in veh), E = entrance (count used and
+     * point queue), X = exit (count used). */
+    public String dumpState(){
+        StringBuilder sb = new StringBuilder();
+        // links are stored downstream first
+        for(int i = links.size()-1; i >= 0; i--){
+            SimLink l = links.get(i);
+            sb.append(" | ");
+            if(l instanceof CTMLink){
+                CTMLink c = (CTMLink)l;
+                sb.append(String.format("C:%s>%s:L=%.4f:cl=%.4f:lanes=%d:n=",
+                    c.start.getName(), c.end.getName(), c.L, c.cell_len, c.lanes));
+                for(int j = 0; j < c.cells.length; j++){
+                    if(j > 0) sb.append(',');
+                    sb.append(String.format("%.2f", c.cells[j].getOccupancy()));
+                }
+            }
+            else if(l instanceof EntranceLink){
+                EntranceLink e = (EntranceLink)l;
+                sb.append(String.format("E:%s:in=%.1f:q=%.2f", e.getName(), e.entered, e.queue));
+            }
+            else if(l instanceof ExitLink){
+                ExitLink x = (ExitLink)l;
+                sb.append(String.format("X:%s:out=%.1f", x.getName(), x.exited));
+            }
+        }
+        return sb.toString();
     }
 
     public String toString(){
