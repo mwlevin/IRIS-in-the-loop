@@ -5,3 +5,5 @@ __pycache__/
 sumo_test/
 var/log/
 *_veh_positions.csv
+/build/
+/target/

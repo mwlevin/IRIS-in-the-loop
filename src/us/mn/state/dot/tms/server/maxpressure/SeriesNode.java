@@ -36,6 +36,14 @@ public class SeriesNode extends SimNode {
         inc.end = this;
         out.start = this;
     }
+    /** Lane change between two mainline links; the outgoing link is set
+     * later with setMainlineOut. */
+    public SeriesNode(R_NodeImpl rnode, CTMLink inc){
+        super(rnode);
+        this.inc = inc;
+        inc.end = this;
+    }
+
     public SeriesNode(R_NodeImpl rnode, EntranceLink inc){
         super(rnode);
         this.inc = inc;

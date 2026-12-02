@@ -246,6 +246,42 @@ public class CTMNetwork {
         return output;
     }
 
+    /** Correct the cells at the upstream and downstream stations toward the
+     * densities those stations measured. The CTM is otherwise driven only by
+     * counts, so count errors would accumulate without bound.
+     * @param alpha Weight on the measurement: 0 = no correction,
+     *              1 = replace the cell density with the measured density. */
+    public void correctBoundaryDensities(long stamp, int per_ms, double alpha){
+        for(SimLink l : links){
+            if(l instanceof EntranceLink && l.end instanceof SeriesNode){
+                // network entrance at the upstream station
+                CTMLink first = l.end.getMainlineOut();
+                if(first != null){
+                    nudge(first, first.cells[0],
+                        ((EntranceLink)l).det.getDensity(stamp, per_ms), alpha);
+                }
+            }
+            else if(l instanceof ExitLink && l.start instanceof SeriesNode){
+                // network exit at the downstream station
+                CTMLink last = l.start.getMainlineIn();
+                if(last != null){
+                    nudge(last, last.cells[last.cells.length-1],
+                        ((ExitLink)l).det.getDensity(stamp, per_ms), alpha);
+                }
+            }
+        }
+    }
+
+    /** Move a cell's occupancy toward a measured density.
+     * @param k measured density (veh/mile/lane); negative means missing */
+    private void nudge(CTMLink link, Cell cell, double k, double alpha){
+        if(k < 0){
+            return;
+        }
+        double target = Math.min(k * link.lanes * link.cell_len, cell.getMaxOccupancy());
+        cell.addOccupancy(alpha * (target - cell.getOccupancy()));
+    }
+
     /** Dump the state of every link, upstream to downstream, for debugging.
      * C = CTM link (cell occupancies in veh), E = entrance (count used and
      * point queue), X = exit (count used). */

@@ -90,6 +90,15 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
     /** time step for CTM in seconds */
     public static final double CTM_DT = STEP_SECONDS / 5.0;
 
+    /** Shortest CTM link created at a lane change (miles). A lane change
+     * closer than this to the previous node only changes the lane count. */
+    static private final double MIN_LINK_MILES = 0.005;
+
+    /** A lane drop this close upstream of an exit is the exit lane
+     * diverging: the lane carries exiting traffic up to the exit, so the
+     * drop is applied at the exit instead (miles). */
+    static private final double EXIT_LANE_MILES = 0.05;
+
     /** Calculate steps per hour */
     static private final double STEP_HOUR =
         new Interval(STEP_SECONDS).per(HOUR);
@@ -145,6 +154,10 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
     // this is lower than the 60 mph speed limit.
     static private final double SUMO_FFS = 40.2;         // mph
     static private final double SUMO_CAPACITY = 2150.3;  // veh/hr/lane
+
+    /** Weight on measured station density when correcting the CTM cells at
+     * the upstream and downstream stations each step (0 = no correction) */
+    static private final double DENSITY_CORRECTION = 0.5;
 
     // jam density (veh/mile/lane)
     static private final double K = SUMO? 119.1 * 1.609344 : (float) K_JAM;
@@ -303,10 +316,16 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
         switch (R_NodeType.fromOrdinal(rnode.getNodeType())) {
         case ENTRANCE:
             return new EntranceNode(rnode, mile);
+        case EXIT:
+            return new ExitNode(rnode, mile);
         case STATION:
             StationImpl stat = rnode.getStation();
             if (stat != null && stat.getActive())
                 return new StationNode(rnode, mile, stat);
+            // a station r_node without an active station (no detectors)
+            // only marks the mainline lane count, e.g. at a lane drop
+            if (rnode.getLanes() > 0)
+                return new LaneNode(rnode, mile);
         }
         return null;
     }
@@ -506,19 +525,18 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
         public StationNode(R_NodeImpl rnode, float m, StationImpl st) {
             super(rnode, m);
 
-            lanecode = LaneCode.MAINLINE;
-
-            for (DetectorImpl det : rnode.getDetectors()){
-                if (det.getLaneCode().equals(LaneCode.MERGE.lcode)
-                    || det.getLaneCode().equals(LaneCode.PASSAGE.lcode)
-                    || det.getLaneCode().equals(LaneCode.GREEN.lcode)){
-
-                    lanecode = LaneCode.MERGE;
-                }
-                else if (det.getLaneCode().equals(LaneCode.EXIT.lcode)) {
-                    lanecode = LaneCode.EXIT;
-                }
-            }
+            // Classify by the non-abandoned detectors only (SamplerSet.filter
+            // skips abandoned detectors), so retiring a detector in the
+            // database also removes it from the CTM.
+            SamplerSet all = rnode.getSamplerSet();
+            if (all.filter(LaneCode.MERGE).size() > 0
+                || all.filter(LaneCode.PASSAGE).size() > 0
+                || all.filter(LaneCode.GREEN).size() > 0)
+                lanecode = LaneCode.MERGE;
+            else if (all.filter(LaneCode.EXIT).size() > 0)
+                lanecode = LaneCode.EXIT;
+            else
+                lanecode = LaneCode.MAINLINE;
 
             station = st;
         }
@@ -527,6 +545,43 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
         @Override
         public String toString() {
             return "SN:" + station.getName();
+        }
+    }
+
+    /** Station r_node without detectors: marks where the number of
+     * mainline lanes changes. Never used as a detector station. */
+    class LaneNode extends Node {
+
+        /** Create a new lane node */
+        public LaneNode(R_NodeImpl rnode, float m) {
+            super(rnode, m);
+            lanecode = LaneCode.MAINLINE;
+        }
+
+        /** Get a string representation of a lane node */
+        @Override
+        public String toString() {
+            return "LN:" + rnode.getName();
+        }
+    }
+
+    /** Node to manage an exit from the corridor. In the field, exit
+     * detectors (lane code X) are on EXIT r_nodes. An exit without working
+     * exit detectors is treated as a plain mainline point (ignored). */
+    class ExitNode extends Node {
+
+        /** Create a new exit node */
+        public ExitNode(R_NodeImpl rnode, float m) {
+            super(rnode, m);
+            lanecode = (rnode.getSamplerSet().filter(LaneCode.EXIT).size() > 0)
+                ? LaneCode.EXIT
+                : LaneCode.MAINLINE;
+        }
+
+        /** Get a string representation of an exit node */
+        @Override
+        public String toString() {
+            return "XN:" + rnode.getName();
         }
     }
 
@@ -794,6 +849,16 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
 
             double length = 0;
 
+            // Mainline lane count. Entrance and exit r_nodes store the number
+            // of RAMP lanes, so only station r_nodes (with or without
+            // detectors) give the mainline lane count. Where a station's lane
+            // count differs from the current one (lane drop, auxiliary lane),
+            // the link ends there and a new link with the new lane count
+            // starts, connected by a SeriesNode.
+            int numLanes = upstream.rnode.getLanes();
+            // lane drop deferred to the next exit (see EXIT_LANE_MILES)
+            int exitLaneDrop = -1;
+
             Iterator<Node> iter = nodes.iterator();
 
             while (iter.next() != upstream);
@@ -802,12 +867,6 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
                 curr = next;
                 next = iter.next();
                 length += next.mile - curr.mile;
-                int numLanes = 1;
-                if (curr.lanecode == LaneCode.MAINLINE) {
-                    numLanes = curr.rnode.getLanes();
-                } else {
-                    numLanes = next.rnode.getLanes();
-                }
                 double v = getFFSpeed(curr.rnode.getSpeedLimit());
                 double Q = getCapacity(v) * numLanes;
                 double w = getW(v);
@@ -828,8 +887,27 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
                         // if curr = downstream, then we are done with the entire network
                         break;
                     }
-                    // otherwise, this is a detector loop that I'm not using (because it's too close to the meter)
-                    // ignore it
+                    // otherwise, this is a detector loop that I'm not using
+                    // (because it's too close to the meter). Ignore it,
+                    // unless the number of lanes changes here.
+                    int lanes_here = laneChangeAt(next, numLanes);
+                    if (lanes_here > 0 && lanes_here < numLanes
+                        && isExitLaneDrop(next))
+                    {
+                        exitLaneDrop = lanes_here;
+                        lanes_here = -1;
+                    }
+                    if (lanes_here > 0) {
+                        if (length > MIN_LINK_MILES) {
+                            CTMLink mainline = new CTMLink(length, numLanes, v, Q, w, K_link);
+                            curr_build.setMainlineOut(mainline);
+                            curr_build = new SeriesNode(next.rnode, mainline);
+                            simnodes.add(curr_build);
+                            simlinks.add(mainline);
+                            length = 0;
+                        }
+                        numLanes = lanes_here;
+                    }
                 }
                 else if(next.lanecode == LaneCode.MERGE) {
                     CTMLink mainline = new CTMLink(length, numLanes, v, Q, w, K_link);
@@ -859,6 +937,10 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
                     simlinks.add(mainline);
                     simlinks.add(exit);
                     length = 0; // reset length
+                    if (exitLaneDrop > 0) {
+                        numLanes = exitLaneDrop;
+                        exitLaneDrop = -1;
+                    }
                 }
 
                 // if type = exit, create divergenode
@@ -875,6 +957,30 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
             // the end of the segment is a SeriesNode and ExitLink
             CTMNetwork output = new CTMNetwork(center_merge, simnodes, simlinks);
             return output;
+        }
+
+        /** Get the new mainline lane count if it changes at a node.
+         * @return lanes at a station r_node (detectors or not) whose lane
+         *         count differs from the current one, otherwise -1. */
+        private int laneChangeAt(Node n, int current_lanes) {
+            if ((n instanceof StationNode || n instanceof LaneNode)
+                && n.lanecode == LaneCode.MAINLINE) {
+                int l = n.rnode.getLanes();
+                if (l > 0 && l != current_lanes)
+                    return l;
+            }
+            return -1;
+        }
+
+        /** Check if a lane drop at a node is an exit lane diverging, i.e.
+         * the next node is an exit within EXIT_LANE_MILES. */
+        private boolean isExitLaneDrop(Node n) {
+            int i = nodes.indexOf(n);
+            if (i < 0 || i + 1 >= nodes.size())
+                return false;
+            Node after = nodes.get(i + 1);
+            return after.lanecode == LaneCode.EXIT
+                && after.mile - n.mile <= EXIT_LANE_MILES;
         }
 
         /** Check if ramp meter should continue flushing.
@@ -1366,6 +1472,8 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
         
         private void updateStations(long stamp){
             network.simulateLastTimestep(stamp, PERIOD_MS);
+            if (DENSITY_CORRECTION > 0)
+                network.correctBoundaryDensities(stamp, PERIOD_MS, DENSITY_CORRECTION);
             log("CTM " + meter.getName() + " " + stamp + network.dumpState());
         }
 
