@@ -41,16 +41,6 @@ public class DummyNode extends SimNode {
     public CTMLink getMainlineIn(){
         return null;
     }
-    
-    public double removeFlowCleanup(double y){
-        return 0;
-    }
-    
-    public double addFlowCleanup(double y){
-        return 0;
-    }
-    
-    public void cleanup(){}
-    
+
     public void step(){}
 }

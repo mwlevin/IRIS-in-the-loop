@@ -103,12 +103,6 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
     static private final double STEP_HOUR =
         new Interval(STEP_SECONDS).per(HOUR);
 
-    /** Critical density (vehicles / mile) */
-    static private final int K_CRIT = 37;
-
-    /** Minutes to flush meter before stop metering */
-    static private final int FLUSH_MINUTES = 2;
-
     /** Number of seconds to store demand accumulator history */
     static private final int DEMAND_ACCUM_SECS = 600;
 
@@ -138,14 +132,20 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
     /** Jam density (vehicles / mile) */
     static private final int K_JAM = 180;
 
+    /** Minimum ramp storage length used for the ramp weight (feet), in
+     * case a meter's storage is not configured */
+    static private final int MIN_STORAGE_FT = 100;
+
+    /** Minimum time to flush the ramp queue before stopping (seconds) */
+    static private final int FLUSH_MIN_SECS = 120;
+
+    /** Maximum time to flush before stopping, even if the queue
+     * estimate is not empty (seconds) */
+    static private final int FLUSH_MAX_SECS = 600;
+
     /** Ramp queue jam density (vehicles / mile) */
     static private final int K_JAM_RAMP = 140;
 
-    /* this needs to be updated */
-    static private final double AVG_VEH_LEN = FEET_PER_MILE / K_JAM;
-
-    static private final int NUM_PRESSURE_INTERVAL = 10;
-    
     // Fundamental diagram for the SUMO test network (610 EB).
     // Jam density from the vehicle type: 1 / (5.0 m length + 3.4 m min gap)
     // = 119.1 veh/km/lane. Free-flow speed is a least-squares triangular fit
@@ -170,19 +170,6 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
         float secs = seconds;
         return Math.round(secs / STEP_SECONDS);
     }
-
-    /** Seconds to average segment density for start metering check */
-    static private final int START_SECS = 120;
-
-    /** Seconds to average segment density for stop metering check */
-    static private final int STOP_SECS = 600;
-
-    /** Seconds to average segment density for restart metering check */
-    static private final int RESTART_SECS = 300;
-
-    /** Maximum number of time steps needed for sample history */
-    static private final int MAX_STEPS = steps(Math.max(Math.max(START_SECS,
-        STOP_SECS), RESTART_SECS));
 
     /** Convert single step vehicle count to flow rate.
     * @param v Vehicle count to convert.
@@ -508,11 +495,6 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
         protected float distanceMiles(Node other) {
             return Math.abs(mile - other.mile);
         }
-
-        /** Get the distancee to another node (in feet) */
-        protected int distanceFeet(Node other) {
-            return Math.round(distanceMiles(other) * FEET_PER_MILE);
-        }
     }
 
     /** Node to manage station on corridor */
@@ -604,7 +586,7 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
     /** Enum for metering phase.
      * Ordinals must match iris.metering_phase ids in the database
      * (0 = not started, 1 = metering, 2 = flushing, 3 = stopped),
-     * because events log phase.ordinal(). not_started is unused. */
+     * because events log phase.ordinal(). */
     private enum MeteringPhase {
         not_started,
         metering,
@@ -640,11 +622,12 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
         private final SimpleCCSamplerSet green;
 
         /** Metering phase */
-        private MeteringPhase phase = MeteringPhase.stopped;
+        private MeteringPhase phase = MeteringPhase.not_started;
 
-        /** Is the meter currently metering? */
+        /** Is the meter currently metering (or flushing)? */
         private boolean isMetering() {
-            return phase != MeteringPhase.stopped;
+            return phase == MeteringPhase.metering ||
+                   phase == MeteringPhase.flushing;
         }
 
         /** Minimum metering rate (vehicles / hour) */
@@ -672,9 +655,8 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
         /** Tracking queue demand rate (vehicles / hour) */
         private int tracking_demand = 0;
 
-        /** Duration spent flushing, used to ensure sufficient flushing time
-         * before turning off */
-        private int flushing_time;
+        /** Time spent in the current flushing phase (seconds) */
+        private int flushing_secs = 0;
 
         /** Passage sampling good (latches until queue empty) */
         private boolean passage_good = true;
@@ -685,10 +667,6 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
         /** Queue demand history (vehicles / hour) */
         private final BoundedSampleHistory demand_hist =
             new BoundedSampleHistory(steps(300));
-
-        /** Ramp passage history (vehicles / hour) */
-        private final BoundedSampleHistory passage_hist =
-            new BoundedSampleHistory(MAX_STEPS);
 
         /** Cumulative green count (vehicles) */
         private int green_accum = 0;
@@ -715,7 +693,11 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
         private StationNode upstream;
         private StationNode downstream;
 
-        private double ramp_length = 0.25; // this is a filler value
+        /** Ramp queue storage length (miles), from the meter's storage */
+        private double ramp_length;
+
+        /** Number of ramp lanes queueing at the meter */
+        private int ramp_lanes;
 
         private double Q_r; // ramp capacity
         private double K_r; // ramp jam density
@@ -761,7 +743,11 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
                 log(mtr.getEntranceNode().getName() + " " + min_link_len);
             }
 
-            int ramp_lanes = 2; // assume 2 lanes form on ramp
+            // ramp layout from the meter: lanes (single / dual meter) and
+            // queue storage length per lane (feet)
+            ramp_lanes = Math.max(1, meter.getLaneCount());
+            ramp_length = (double) Math.max(meter.getStorage(), MIN_STORAGE_FT)
+                / FEET_PER_MILE;
             int upstream_lanes = upstream.rnode.getLanes(); // number of lanes on upstream. Used for capacity, etc.
             int downstream_lanes = downstream.rnode.getLanes();
 
@@ -983,12 +969,6 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
                 && after.mile - n.mile <= EXIT_LANE_MILES;
         }
 
-        /** Check if ramp meter should continue flushing.
-         * @return New metering phase. */
-        private boolean checkContinueFlushing() {
-            return !isQueueEmpty();
-        }
-
         private StationNode findUpstreamStation(Node start, double min_link_len) {
             // assume that nodes are in sorted order
             // s_node is the base point. I want the closest node with distance > min_link_len
@@ -1055,7 +1035,6 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
         /** Update ramp passage output state */
         private void updatePassageState() {
             int passage_vol = calculatePassageCount();
-            passage_hist.push(flowRate(passage_vol));
 
             if (passage_vol >= 0)
                 passage_accum += passage_vol;
@@ -1065,14 +1044,6 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
             if (green_vol > 0)
                 green_accum += green_vol;
         }
-        
-        /** Get historical passage flow.
-        * @param step Time step in past (0 for current).
-        * @param secs Number of seconds to average.
-        * @return Passage flow at 'step' time steps ago. */
-       private Double getPassage(int step, int secs) {
-            return passage_hist.average(step, steps(secs));
-       }
         
         /** Calculate passage count (vehicles).
         * @return Passage vehicle count */
@@ -1321,7 +1292,8 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
             return estimateQueueLength() >= targetStorage();
         }
 
-        /** Check if the meter queue is empty */
+        /** Check if the meter queue is empty (KAdaptive queue estimate:
+         * demand-adjusted queue demand minus passage) */
         private boolean isQueueEmpty() {
             return estimateQueueLength() < 1;
         }
@@ -1474,7 +1446,6 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
             network.simulateLastTimestep(stamp, PERIOD_MS);
             if (DENSITY_CORRECTION > 0)
                 network.correctBoundaryDensities(stamp, PERIOD_MS, DENSITY_CORRECTION);
-            log("CTM " + meter.getName() + " " + stamp + network.dumpState());
         }
 
         /** Calculate the metering rate */
@@ -1482,9 +1453,6 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
             
             
             long stamp = DetectorImpl.calculateEndTime(PERIOD_MS);
-
-            // need num lanes to help calculate capacities
-            int numlanes = upstream.rnode.getLanes();
 
             // I need sending flow, receiving flow for mainline and ramp
             S_rd = getRampSendingFlow(stamp); // units of veh
@@ -1494,7 +1462,7 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
             // these are weighting factors
             double c_u = 1.0 / network.getUpstreamLanes();
             // weight by number of upstream lanes so that the weights are more comparable
-            double c_r = 1 / 2.0; // divide by 2 because 2 ramp lanes
+            double c_r = 1.0 / ramp_lanes;
             double c_d = 1.0 / network.getDownstreamLanes();
             
             // these are the position weights
@@ -1516,14 +1484,16 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
                 new_rate = smoothRate(new_rate, release_rate, min_rate, max_rate);
             }
 
-            // Phase transitions: stopped -> metering -> flushing -> stopped
-            //   new_rate <  max_rate: metering
-            //   new_rate >= max_rate: flushing at max_rate (if metering or
-            //       flushing), until FLUSH_MINUTES have passed, then stopped
-            // null means meter is off (stopped)
+            // Phase transitions (as in KAdaptive, with max-pressure
+            // deciding when to meter):
+            //   not_started / stopped -> metering: new_rate < max_rate
+            //   metering -> flushing: new_rate >= max_rate; release at
+            //       max_rate
+            //   flushing -> stopped: after FLUSH_MIN_SECS, once the queue
+            //       is empty, or after FLUSH_MAX_SECS
+            //   flushing -> metering: new_rate < max_rate again
             if (new_rate < max_rate) {
-                flushing_time = 0;
-                if (phase == MeteringPhase.stopped) {
+                if (!isMetering()) {
                     // same as KAdaptive start/restart: clear queue
                     // accumulators and the passage_good latch
                     resetAccumulators();
@@ -1532,24 +1502,45 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
                 meter.setRatePlanned(new_rate);
                 release_rate = new_rate;
             }
-            else if (phase == MeteringPhase.stopped) {
-                meter.setRatePlanned(null);
-                release_rate = (int) Q_r;
+            else if (phase == MeteringPhase.metering) {
+                flushing_secs = 0;
+                startFlushing();
             }
-            else if (phase == MeteringPhase.flushing && flushing_time > FLUSH_MINUTES * 60) {
-                flushing_time = 0;
+            else if (phase == MeteringPhase.flushing) {
+                flushing_secs += STEP_SECONDS;
+                if (isFlushDone())
+                    stopMetering();
+                else
+                    startFlushing();
+            }
+            else {
+                // not_started or stopped: meter stays off
+                stopMetering();
+            }
+        }
+
+        /** Release at max_rate to flush the ramp queue */
+        private void startFlushing() {
+            phase = MeteringPhase.flushing;
+            meter.setRatePlanned(max_rate);
+            // record the rate actually sent to the meter, so that
+            // smoothing can return to metering from max_rate
+            release_rate = max_rate;
+        }
+
+        /** Check if flushing is done: the minimum flush time has passed
+         * and the queue is empty, or the maximum flush time has passed */
+        private boolean isFlushDone() {
+            return flushing_secs >= FLUSH_MIN_SECS &&
+                  (isQueueEmpty() || flushing_secs >= FLUSH_MAX_SECS);
+        }
+
+        /** Turn the meter off; a flushing meter becomes stopped */
+        private void stopMetering() {
+            if (phase == MeteringPhase.flushing)
                 phase = MeteringPhase.stopped;
-                meter.setRatePlanned(null);
-                release_rate = (int) Q_r;
-            }
-            else { // metering or flushing, rate at or above max_rate
-                flushing_time += STEP_SECONDS;
-                phase = MeteringPhase.flushing;
-                meter.setRatePlanned(max_rate);
-                // record the rate actually sent to the meter, so that
-                // smoothing can return to metering from max_rate
-                release_rate = max_rate;
-            }
+            meter.setRatePlanned(null);
+            release_rate = (int) Q_r;
         }
 
         /** Reset the demand / passage accumulators (copied from KAdaptive) */
@@ -1678,18 +1669,6 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
             return S_rd;
         }
 
-        /** Get the minimum metering rate.
-         * @return Minimum metering rate */
-        private int getMinimumRate() {
-            return min_rate;
-        }
-
-        /** Get the maximum metering rate.
-         * @return Maximum metering rate */
-        private int getMaximumRate() {
-            return max_rate;
-        }
-
         /** Log a meter event */
         protected void logMeterEvent() {
             long stamp = DetectorImpl.calculateEndTime(PERIOD_MS);
@@ -1722,13 +1701,6 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
 
         private int estimateWaitSecs(float q_len) {
             return (int) Math.round(q_len * 3600.0 / release_rate);
-        }
-
-        /** Get current metering rate.
-         * @return metering rate */
-        private double getRate() {
-            double r = release_rate;
-            return r;
         }
 
         /** Get a string representation of a meter state */

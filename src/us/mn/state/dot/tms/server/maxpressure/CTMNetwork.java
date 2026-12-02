@@ -19,8 +19,6 @@ import us.mn.state.dot.tms.server.MaxPressureAlgorithm;
 import static us.mn.state.dot.tms.server.MaxPressureAlgorithm.CTM_DT;
 import static us.mn.state.dot.tms.server.MaxPressureAlgorithm.STEP_SECONDS;
 
-
-
 /**
  * I need to calculate the density upstream and downstream of the merge point.
  * The merge point is not directly tracked by a detector, but I can find detectors upstream and downstream that are far enough away.
@@ -47,36 +45,7 @@ public class CTMNetwork {
     public boolean isDownstreamCongested(){
         return center_merge.out.getDensity() > center_merge.out.getCriticalDensity();
     }
-    
-    
-    public double getTotalOccupancy(){
-        
-        double total = 0;
-        
-        for(SimLink l : links){
-            total += l.getOccupancy();
-        }
-        
-        return total;
-    }
 
-    public double getDetOccupancy(long stamp, int PER_MS){
-        
-        double inc = 0;
-        double out = 0;
-        for(SimLink l : links){
-            if(l instanceof EntranceLink){
-                inc += ((EntranceLink)l).getDetCumulativeCount();
-            }
-            else if(l instanceof ExitLink){
-                out += ((ExitLink)l).getDetCumulativeCount();
-            }
-        }
-        
-        return inc - out;
-    }
-    
-    
     public double getUpstreamSendingFlow(){
         //return center_merge.inc_mainline.getSendingFlow();
         
@@ -102,39 +71,7 @@ public class CTMNetwork {
         return Math.min(total, max_out);
         
     }
-    
-    public double getUpstreamOccupancy(){
-        double total = 0;
-        
-        CTMLink l = center_merge.inc_mainline;
-        
-        while(l != null){
-            total += l.getOccupancy();
-            
-            l = l.start.getMainlineIn();
-        }
-        return total;
-    }
-    
-    public double getDownstreamOccupancy(){
-        double total = 0;
-        
-        CTMLink l = center_merge.out;
-        
-        while(l != null){
-            total += l.getOccupancy();
-            
-            l = l.end.getMainlineOut();
-        }
-        
-        return total;
-    }
-    
-    // occupancy of vehicles waiting to merge
-    public double getOnrampOccupancy(){
-        return center_merge.inc_ramp.queue;
-    }
-    
+
     public double getDownstreamReceivingFlow(){
         // estimated value of receiving flow * number of CTM time steps
         
@@ -170,7 +107,6 @@ public class CTMNetwork {
         
         outer: do{
 
-            
             for(int i = link.cells.length-1; i >= 0; i--){
                 double end = rem_len;
                 double start = Math.max(0, rem_len - link.cell_len); // in case look_len is not divisible by cell_len
@@ -202,8 +138,7 @@ public class CTMNetwork {
 
         return output;
     }
-    
-    
+
     // calculate max-pressure weight for downstream link
     public double getDownstreamWeight(boolean print){
 
@@ -282,36 +217,6 @@ public class CTMNetwork {
         cell.addOccupancy(alpha * (target - cell.getOccupancy()));
     }
 
-    /** Dump the state of every link, upstream to downstream, for debugging.
-     * C = CTM link (cell occupancies in veh), E = entrance (count used and
-     * point queue), X = exit (count used). */
-    public String dumpState(){
-        StringBuilder sb = new StringBuilder();
-        // links are stored downstream first
-        for(int i = links.size()-1; i >= 0; i--){
-            SimLink l = links.get(i);
-            sb.append(" | ");
-            if(l instanceof CTMLink){
-                CTMLink c = (CTMLink)l;
-                sb.append(String.format("C:%s>%s:L=%.4f:cl=%.4f:lanes=%d:n=",
-                    c.start.getName(), c.end.getName(), c.L, c.cell_len, c.lanes));
-                for(int j = 0; j < c.cells.length; j++){
-                    if(j > 0) sb.append(',');
-                    sb.append(String.format("%.2f", c.cells[j].getOccupancy()));
-                }
-            }
-            else if(l instanceof EntranceLink){
-                EntranceLink e = (EntranceLink)l;
-                sb.append(String.format("E:%s:in=%.1f:q=%.2f", e.getName(), e.entered, e.queue));
-            }
-            else if(l instanceof ExitLink){
-                ExitLink x = (ExitLink)l;
-                sb.append(String.format("X:%s:out=%.1f", x.getName(), x.exited));
-            }
-        }
-        return sb.toString();
-    }
-
     public String toString(){
         // print network for testing purposes
         String after_merge = "";
@@ -364,9 +269,7 @@ public class CTMNetwork {
 
         double ent = 0;
         double exit = 0;
-       
-        
-       
+
         for(int i = 0; i < num_steps; i++){
             for(SimLink l : links){
                 l.step();

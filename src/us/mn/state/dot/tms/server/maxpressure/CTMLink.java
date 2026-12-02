@@ -33,7 +33,6 @@ public class CTMLink extends SimLink {
 
     protected Cell[] cells;
 
-
     public CTMLink(double L, int lanes, double v, double Q, double w, double K){
         this.L = L;
         this.v = v;
@@ -99,10 +98,6 @@ public class CTMLink extends SimLink {
             }
         }
         return total_added;
-    }
-    
-    public int getNumCells(){
-        return cells.length;
     }
 
     public double getOccupancy(){

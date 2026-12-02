@@ -27,7 +27,6 @@ import us.mn.state.dot.tms.server.SamplerSet;
 public class ExitLink extends SimLink {
     protected SamplerSet det; 
     
-    private double cc;
     public double exited;
     public double actual_exited;
     
@@ -55,11 +54,7 @@ public class ExitLink extends SimLink {
         // 0 out queue, if queue was for some reason leftover from last 30 seconds.
         queue = 0;
         
-        if(exited >= 0){
-            
-            cc += exited;
-        }
-        else{
+        if(exited < 0){
             // the exit detector is giving bad data (probably -1)
             exited = 0;
         }
@@ -67,17 +62,9 @@ public class ExitLink extends SimLink {
         R_base = exited * CTM_DT / STEP_SECONDS;
     }
     
-    public double getOccupancyChange(){
-        return -R_base;
-    }
-    
     public String getName(){
         return end.getName();
     }
-    public double getDetCumulativeCount(){
-        return cc;
-    }
-    
     public void update(){
     }
     

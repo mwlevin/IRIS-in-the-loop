@@ -17,7 +17,6 @@ package us.mn.state.dot.tms.server.maxpressure;
 import java.util.List;
 import us.mn.state.dot.tms.server.R_NodeImpl;
 
-
 /**
  * An abstract representation of the nodes used in the cell transmission model.
  * @author Michael Levin
@@ -30,11 +29,7 @@ public abstract class SimNode {
     }
     
     public abstract void setMainlineOut(CTMLink out);
-    
-    public R_NodeImpl getRnode(){
-        return rnode;
-    }
-    
+
     public String getName(){
         return rnode.getName();
     }
@@ -43,7 +38,6 @@ public abstract class SimNode {
         return rnode.getName();
     }
     public abstract void step();
-    
 
     public abstract void propagateExcessRemovedFlow(double y);
     
