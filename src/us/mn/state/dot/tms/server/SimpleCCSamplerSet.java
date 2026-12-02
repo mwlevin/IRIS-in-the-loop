@@ -80,7 +80,7 @@ public class SimpleCCSamplerSet implements VehicleSampler {
                 n_count++;
             } 
         }
-        return (n_count > 0) ? (int)Math.round(count * (sampler.samplers.size() / n_count)) : MISSING_DATA;
+        return (n_count > 0) ? Math.round((float) count * sampler.samplers.size() / n_count) : MISSING_DATA;
     }
     
     public float getSpeed(long stamp, int per_ms) {
