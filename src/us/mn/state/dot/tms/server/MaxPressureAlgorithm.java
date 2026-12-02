@@ -1699,12 +1699,17 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
             float ds_den_estimated = (float)network.getDownstreamAvgDensity();
             float us_den_detected = upstream.station.getDensity(stamp, PERIOD_MS);
             float us_den_estimated = (float)network.getUpstreamAvgDensity();
-            double ramp_queue_from_cc = ramp_queue;
-            
+            // q_len: the queue control uses (count-based, falling back to
+            // the KAdaptive estimate), clamped at 0 as in the ramp weight
+            // and sending flow. q_len_from_cc: raw count-based queue
+            // (QUEUE count - PASSAGE/MERGE/GREEN count), -1 if unavailable.
+            float q_len = Math.max(0, getQueueLength(stamp));
+            float q_len_cc = getCCQueueLength(stamp);
+
             MaxPressureEvent ev = new MaxPressureEvent(
                 meter.name, phase.ordinal(),
-                getQueueState().ordinal(), estimateQueueLength(), (float)ramp_queue_from_cc,
-                demand_adj, estimateWaitSecs(),
+                getQueueState().ordinal(), q_len, q_len_cc,
+                demand_adj, estimateWaitSecs(q_len),
                 limit_control.ordinal(), min_rate, release_rate,
                 max_rate, dns, 
                 us_den_detected, us_den_estimated, ds_den_detected, ds_den_estimated,
@@ -1715,8 +1720,8 @@ public class MaxPressureAlgorithm implements MeterAlgorithmState {
             BaseObjectImpl.logEvent(ev);
         }
 
-        private int estimateWaitSecs() {
-            return (int) Math.round(estimateQueueLength() * 3600.0 / release_rate);
+        private int estimateWaitSecs(float q_len) {
+            return (int) Math.round(q_len * 3600.0 / release_rate);
         }
 
         /** Get current metering rate.
