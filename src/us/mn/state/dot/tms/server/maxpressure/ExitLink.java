@@ -25,8 +25,10 @@ import us.mn.state.dot.tms.server.SamplerSet;
  * @author Michael Levin
  */
 public class ExitLink extends SimLink {
-    protected SamplerSet det; 
-    
+    protected SamplerSet det;
+
+    /** Cumulative detector count (veh), for testing */
+    private double cc;
     public double exited;
     public double actual_exited;
     
@@ -54,16 +56,24 @@ public class ExitLink extends SimLink {
         // 0 out queue, if queue was for some reason leftover from last 30 seconds.
         queue = 0;
         
-        if(exited < 0){
+        if(exited >= 0){
+            cc += exited;
+        }
+        else{
             // the exit detector is giving bad data (probably -1)
             exited = 0;
         }
-        
+
         R_base = exited * CTM_DT / STEP_SECONDS;
     }
-    
+
     public String getName(){
         return end.getName();
+    }
+
+    /** Get the cumulative detector count (veh), for testing */
+    public double getDetCumulativeCount(){
+        return cc;
     }
     public void update(){
     }
